@@ -1,103 +1,146 @@
-import Image from "next/image";
+"use client"
+
+import { WalletMultiButton } from "@solana/wallet-adapter-react-ui"
+import { useConnection, useWallet } from "@solana/wallet-adapter-react"
+import { useEffect, useState } from "react"
+import SendSolForm from "@/components/SendSolForm"
+import { PublicKey } from "@solana/web3.js"
+import SendForm from "@/components/SendForm"
+import TransferPage from "@/components/TransferPage"
+import { MyTokenAccount } from "@/components/MyTokenAccount"
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const [isClient, setIsClient] = useState(false)
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+  const { publicKey, disconnect, disconnecting } = useWallet()
+  const [loading, setLoading] = useState(false)
+  const [balance, setBalance] = useState<number | null>(null)
+  const { connection } = useConnection()
+
+  const fetchBalance = async (key: string) => {
+    setLoading(true)
+    try {
+      const balance = await connection.getBalance(new PublicKey(key))
+      console.log("Wallet Balance (lamports):", balance)
+      setBalance(balance / 1_000_000_000)
+    } catch (error) {
+      console.error("Error fetching balance:", error)
+      setBalance(null)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (publicKey) {
+      fetchBalance(publicKey.toBase58())
+    } else {
+      setBalance(null)
+    }
+  }, [connection, publicKey])
+
+  useEffect(() => {
+    setIsClient(true)
+  }, [])
+
+  const endpoint = connection.rpcEndpoint
+  const network = endpoint.includes("devnet")
+    ? "Devnet"
+    : endpoint.includes("testnet")
+    ? "Testnet"
+    : endpoint.includes("mainnet")
+    ? "Mainnet"
+    : "Unknown"
+  const shortAddress = publicKey
+    ? `${publicKey.toBase58().slice(0, 4)}...${publicKey.toBase58().slice(-4)}`
+    : ""
+
+  const handleTransactionConfirmation = async (signature: string) => {
+    try {
+      const { blockhash, lastValidBlockHeight } =
+        await connection.getLatestBlockhash()
+
+      const confirmation = await connection.confirmTransaction(
+        {
+          signature,
+          blockhash,
+          lastValidBlockHeight,
+        },
+        "finalized"
+      )
+
+      if (confirmation?.value?.err) {
+        throw new Error(
+          "Transaction failed: " + JSON.stringify(confirmation.value.err)
+        )
+      }
+
+      console.log("Transaction confirmed successfully!")
+      alert("Transaction successful!")
+      if (publicKey) {
+        await fetchBalance(publicKey.toBase58())
+      }
+    } catch (error: any) {
+      console.error("Error checking transaction status:", error)
+      alert("Error checking transaction status: " + error.message)
+    }
+  }
+
+  if (!isClient) {
+    return <div>Loading...</div>
+  }
+
+  return (
+    <main className="p-8 space-y-4">
+      <h1 className="text-2xl font-bold">Solana Wallet</h1>
+
+      <p>
+        <strong>Wallet Status:</strong>{" "}
+        {publicKey ? "Connected" : "Not Connected"}
+      </p>
+
+      <p>
+        <strong>Network:</strong> {network}
+      </p>
+
+      <WalletMultiButton />
+
+      {publicKey && (
+        <>
+          <p>
+            <strong>Connected Wallet:</strong> {shortAddress}
+          </p>
+
+          <button
+            className="bg-red-500 text-white px-4 py-2 rounded-md cursor-pointer"
+            onClick={disconnect}
+            disabled={disconnecting}
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+            {disconnecting ? "Disconnecting..." : "Disconnect Wallet"}
+          </button>
+        </>
+      )}
+
+      {balance === null && !loading && publicKey && (
+        <p>Wallet has no balance or failed to fetch balance.</p>
+      )}
+
+      {loading && <p>Loading balance...</p>}
+
+      {balance !== null && !loading && (
+        <p>
+          <strong>Wallet Balance:</strong> {balance.toFixed(4)} SOL
+        </p>
+      )}
+
+      {publicKey && (
+        <div>
+          <TransferPage
+            publicKey={publicKey}
+            onTransactionSent={handleTransactionConfirmation}
+          />
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
-  );
+      )}
+    </main>
+  )
 }
